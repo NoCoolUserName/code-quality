@@ -1,0 +1,78 @@
+name: README validation scope
+on:
+  workflow_call:
+    outputs:
+      full:
+        description: False only for a complete, verified README-only content diff.
+        value: ${{ jobs.scope.outputs.full }}
+permissions:
+  contents: read
+jobs:
+  scope:
+    name: Inspect complete README diff
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          # Only Git metadata is needed; avoid checking out application data.
+          sparse-checkout: .github
+      - name: Inspect file paths and modes without executing caller code
+        id: scope
+        shell: bash
+        run: |
+          python3 -I - <<'PY'
+          import json, os, re, subprocess
+          
+          def select_full(event, base, head):
+              if event not in ('push', 'pull_request'):
+                  return True
+              if not all(re.fullmatch(r'[0-9a-f]{40}', ref or '') and set(ref) != {'0'} for ref in (base, head)):
+                  return True
+              try:
+                  for ref in (base, head):
+                      subprocess.check_output(['git', 'cat-file', '-e', ref + '^{commit}'], stderr=subprocess.DEVNULL)
+                  if event == 'pull_request':
+                      bases = subprocess.check_output(['git', 'merge-base', '--all', base, head]).decode().split()
+                      if len(bases) != 1:
+                          return True
+                      base = bases[0]
+                  raw = subprocess.check_output([
+                      'git', 'diff', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '-z', base, head,
+                  ], stderr=subprocess.DEVNULL).split(b'\0')
+                  if raw[-1] != b'' or len(raw) < 3 or len(raw) % 2 != 1:
+                      return True
+                  for metadata, path in zip(raw[:-1:2], raw[1::2]):
+                      fields = metadata.split()
+                      # Only content edits to regular, non-executable README files qualify.
+                      # Adds/deletes/renames/type/mode changes retain normal validation.
+                      if (len(fields) != 5 or fields[0] != b':100644' or fields[1] != b'100644'
+                              or fields[4] != b'M' or path.rsplit(b'/', 1)[-1].lower() != b'readme.md'):
+                          return True
+                      # These README files may be source/profile inputs, not repository docs.
+                      if path.startswith((b'data/', b'agency_profiles/', b'fixtures/')):
+                          return True
+                  return False
+              except (OSError, subprocess.CalledProcessError, UnicodeError):
+                  return True
+          
+          if __name__ == '__main__':
+              event = os.environ.get('GITHUB_EVENT_NAME', '')
+              try:
+                  payload = json.load(open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8'))
+                  if event == 'pull_request':
+                      base = payload['pull_request']['base']['sha']
+                      head = payload['pull_request']['head']['sha']
+                  else:
+                      base, head = payload.get('before', ''), payload.get('after', '')
+                  full = select_full(event, base, head)
+              except (OSError, ValueError, KeyError, TypeError):
+                  full = True
+              print('Full validation required.' if full else 'Verified README-only content edit; expensive checks omitted.')
+              with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+                  output.write(f'full={str(full).lower()}\n')
+          PY
