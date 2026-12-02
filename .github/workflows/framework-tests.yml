@@ -10,7 +10,11 @@ concurrency:
   group: framework-tests-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  readme-scope:
+    uses: ./.github/workflows/readme-scope.yml
   policy:
+    needs: readme-scope
+    if: ${{ always() && !cancelled() && (needs.readme-scope.result != 'success' || needs.readme-scope.outputs.full != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -21,6 +25,8 @@ jobs:
       - name: Python syntax
         run: python3 -m compileall -q scripts tests
   scanner:
+    needs: readme-scope
+    if: ${{ always() && !cancelled() && (needs.readme-scope.result != 'success' || needs.readme-scope.outputs.full != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -34,4 +40,8 @@ jobs:
       - run: python scripts/scanner_smoke.py
   quality:
     # Exercise the proposed reusable workflow, including its verified secret scanner.
+    needs: readme-scope
+    if: ${{ always() && !cancelled() }}
     uses: ./.github/workflows/quality.yml
+    with:
+      readme-only: ${{ needs.readme-scope.result == 'success' && needs.readme-scope.outputs.full == 'false' }}

@@ -3,6 +3,10 @@ name: Shared code quality
 on:
   workflow_call:
     inputs:
+      readme-only:
+        description: Skip expensive language checks only after verified README-only scope selection.
+        type: boolean
+        default: false
       checkout-paths:
         description: Optional sparse checkout paths for repositories containing large archival data.
         type: string
@@ -174,13 +178,13 @@ jobs:
           rm -rf "$snapshot"
 
       - name: Set up Python
-        if: inputs.python-lint || inputs.install-command != '' || inputs.test-command != '' || inputs.typecheck-command != ''
+        if: inputs.readme-only != true && (inputs.python-lint || inputs.install-command != '' || inputs.test-command != '' || inputs.typecheck-command != '')
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ inputs.python-version }}
 
       - name: Python correctness lint
-        if: inputs.python-lint
+        if: inputs.readme-only != true && (inputs.python-lint)
         env:
           USE_PYTHON_LINT_CONFIG: ${{ inputs.use-python-lint-config }}
         shell: bash
@@ -200,14 +204,14 @@ jobs:
           echo '### Python correctness lint: passed' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install configured Python dependencies
-        if: inputs.install-command != ''
+        if: inputs.readme-only != true && (inputs.install-command != '')
         env:
           INSTALL_COMMAND: ${{ inputs.install-command }}
         shell: bash
         run: bash --noprofile --norc -e -o pipefail -c "$INSTALL_COMMAND"
 
       - name: Run configured Python type checks
-        if: inputs.typecheck-command != ''
+        if: inputs.readme-only != true && (inputs.typecheck-command != '')
         env:
           TYPECHECK_COMMAND: ${{ inputs.typecheck-command }}
           TYPECHECK_PACKAGES: ${{ inputs.typecheck-packages }}
@@ -228,7 +232,7 @@ jobs:
           echo '### Shared Python types: skipped (no selected target or covered by existing repository CI)' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run configured offline Python tests
-        if: inputs.test-command != ''
+        if: inputs.readme-only != true && (inputs.test-command != '')
         env:
           TEST_COMMAND: ${{ inputs.test-command }}
         shell: bash
@@ -243,7 +247,7 @@ jobs:
           echo '### Shared Python tests: skipped (absent or covered by existing repository CI)' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Node
-        if: inputs.node-directory != ''
+        if: inputs.readme-only != true && (inputs.node-directory != '')
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
@@ -251,7 +255,7 @@ jobs:
           package-manager-cache: false
 
       - name: Run available Node checks
-        if: inputs.node-directory != ''
+        if: inputs.readme-only != true && (inputs.node-directory != '')
         env:
           NODE_DIRECTORY: ${{ inputs.node-directory }}
           NODE_SCRIPTS: ${{ inputs.node-scripts }}
@@ -305,6 +309,10 @@ jobs:
               echo "### Node $script: skipped (script absent)" >> "$GITHUB_STEP_SUMMARY"
             fi
           done
+
+      - name: Explain README-only validation
+        if: inputs.readme-only == true
+        run: echo 'Verified README-only edit; language checks, installs, tests and builds omitted. Tracked-file secrets scan still required.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Failure guidance
         if: failure()
