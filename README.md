@@ -57,6 +57,31 @@ Use `.github/workflows/code-quality.yml` with `pull_request`, default-branch `pu
 
 Do not add `secrets: inherit`. Never use `pull_request_target` for these checks.
 
+### README-only validation
+
+`readme-scope.yml` compares the complete event Git diff, including file modes,
+without executing caller scripts. Its `full` output is `false` only for content
+edits to existing regular files named `README.md` (case-insensitive). Mixed
+changes, additions/deletions/renames, executable or symlink modes, source/profile
+README inputs under `data/`, `agency_profiles/` or `fixtures/`, missing history,
+and manual/unknown events retain full validation.
+
+Pin the scope and quality workflows to the same reviewed full commit SHA.
+Pass `readme-only: ${{ needs.readme-scope.result == 'success' && needs.readme-scope.outputs.full == 'false' }}`
+to quality only after that scope job succeeds. The input defaults to `false`.
+It omits language setup, lint/types, dependency installs, tests and Node builds;
+the verified tracked-file secrets scan still runs. Expensive standalone jobs
+may skip only on the same successful explicit `full=false` result. Scope failure
+or missing output must fall back to normal validation.
+
+Keep workflow triggers and required check names intact; workflow-level path
+filters can leave required checks pending. Retain existing security/privacy
+scans, manual diagnostics and repository-specific build guards. Omitted tests
+are recorded as not applicable, not as tests that executed and passed. The
+selector adds one small metadata job per calling workflow; normal application
+changes retain their original validation. The central framework tests exercise
+both normal changes and the README exception.
+
 ### Required frontend validation
 
 Set `node-directory` to the frontend directory and include `typecheck test build` in both `node-scripts` and `node-required-scripts`. Required scripts must exist and execute successfully; a missing package or script fails the job. Optional scripts retain their existing skip behavior. Scripts listed twice run once.
@@ -75,7 +100,7 @@ Open a repository's **Actions → Code quality → run → Lint, tests and secre
 
 ## Cost and maintenance
 
-One short Linux job per relevant push/PR, no schedule, no new caches and no artifacts. These checks make no model calls; ordinary GitHub Actions usage applies, including the account's limits for private repositories. Avoid duplicate push and PR runs by pushing only the default branch trigger plus PR events. Existing workflows can still run their own matrices and uploads.
+The quality job uses one short Linux job per relevant push/PR, with no schedule, new caches or artifacts. README-aware callers also run the small scope job described above. These checks make no model calls; ordinary GitHub Actions usage applies, including the account's limits for private repositories. Avoid duplicate push and PR runs by pushing only the default branch trigger plus PR events. Existing workflows can still run their own matrices and uploads.
 
 Dependabot is configured separately in `.github/dependabot.yml`. It checks GitHub Actions and applicable package manifests monthly, groups proposals, and allows one open version-update PR per ecosystem. Workbench's core package is maintained by its dedicated compatibility-tested updater to avoid two bots editing the same core dependency files. Dependabot does not need quality jobs to have write permissions, and the separate opt-in guarded controller can merge eligible proposals.
 
